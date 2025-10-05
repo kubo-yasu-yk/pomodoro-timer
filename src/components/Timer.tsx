@@ -1,29 +1,84 @@
 import { Pause, Play, RefreshCcw } from "lucide-react";
-import { useRef, useState } from "react";
+import { useRef, useState, useEffect } from "react";
 import { ControlButton } from "./ControlButton";
 import { ModeTypeButton } from "./ModeTypeButton";
 import { TIMER_OPTIONS } from "../constants";
+
 
 const Timer = () => {
     // 作業/休憩モード
     const [mode, setMode] = useState<"work" | "break">("work");
     // タイマーが動いているかどうか
     const [isRunning, setIsRunning] = useState(false);
-
-    // 追加
     const [startTime, setStartTime] = useState<number | null>(null);
     const [now, setNow] = useState<number | null>(null);
     const [pausedTimeRemaining, setPausedTimeRemaining] = useState<number | null>(
         null
     );
-
     const intervalRef = useRef<NodeJS.Timeout | undefined>(undefined);
+    const audioRef = useRef<AudioContext | null>(null);
+
+    // AudioContextの初期化
+    useEffect(() => {
+        if (!audioRef.current) {
+            audioRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
+        }
+    }, []);
+
+    // タイマー完了時の処理
+    useEffect(() => {
+        if (startTime && now) {
+            const timePassed = now - startTime;
+            const totalTime = TIMER_OPTIONS[mode].minutes * 60 * 1000;
+
+            if (timePassed >= totalTime) {
+                playChime();
+                handleChangeMode();
+                handleStart();
+            }
+        }
+    }, [now, startTime, mode]);
+
+    const playBeep = (frequency: number, duration: number) => {
+        if (!audioRef.current) return;
+
+        // AudioContextがsuspended状態の場合はresumeする
+        if (audioRef.current.state === 'suspended') {
+            audioRef.current.resume();
+        }
+
+        const oscillator = audioRef.current.createOscillator();
+        const gainNode = audioRef.current.createGain();
+
+        oscillator.connect(gainNode);
+        gainNode.connect(audioRef.current.destination);
+
+        gainNode.gain.value = 0.5;
+        oscillator.frequency.value = frequency;
+        oscillator.start();
+
+        setTimeout(() => {
+            oscillator.stop();
+        }, duration);
+    };
+
+    const playChime = () => {
+        playBeep(523.25, 200); // C5: ド
+        setTimeout(() => playBeep(659.25, 200), 200); // E5: ミ
+        setTimeout(() => playBeep(783.99, 400), 400); // G5: ソ
+    };
 
     function handleStart() {
-        // 後にAudio の設定を追加
+        // AudioContextの初期化とユーザー操作による音声再生の許可
+        if (audioRef.current) {
+            // AudioContextがsuspended状態の場合はresumeする
+            if (audioRef.current.state === 'suspended') {
+                audioRef.current.resume();
+            }
+        }
+
 
         const currentTime = Date.now();
-        // 停止中かつ、１時停止状態の場合
         if (!isRunning && pausedTimeRemaining) {
             setStartTime(currentTime - pausedTimeRemaining);
             setPausedTimeRemaining(null);
@@ -38,7 +93,6 @@ const Timer = () => {
 
         setIsRunning(true);
     }
-
     function handleStop() {
         // インターバル処理の停止
         clearInterval(intervalRef.current);
